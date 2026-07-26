@@ -263,7 +263,7 @@
                         <input type="color" id="cfg-theme-color" value="#1e3a8a" style="height:42px; cursor:pointer;">
                     </div>
                     <div class="form-group">
-                        <label>লোগো ওয়াটারমার্ক দেখাবেন?</label>
+                        <label>লোগো ওয়াটারমার্ক দেখাবেন?</label>
                         <select id="cfg-show-watermark">
                             <option value="true">হ্যাঁ (Show)</option>
                             <option value="false">না (Hide)</option>
@@ -393,7 +393,7 @@
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
                     <div>
                         <h3>৪. বিষয়ভিত্তিক এন্ট্রিকৃত নম্বর সামারি (Admin Entry Overview)</h3>
-                        <p style="font-size: 13px; color: #64748b; margin-top: 3px;">সরাসরি বক্সে নম্বর টাইপ করে পাশে "💾 সেভ" দিলে অটো জিপিএ রিক্যালকুলেট হয়ে যাবে:</p>
+                        <p style="font-size: 13px; color: #64748b; margin-top: 3px;">সরাসরি বক্সে নম্বর টাইপ করে পাশে "💾 সেভ" দিলে অটো জিপিএ রিক্যালকুলেট হয়ে যাবে:</p>
                     </div>
                     <button class="btn btn-print no-print" onclick="printSection('summary-printable-area')" style="margin-top: 0;">🖨️ সামারি টেবিল প্রিন্ট করুন</button>
                 </div>
@@ -445,7 +445,14 @@
 <script>
     // --- FIREBASE INITIALIZATION ---
     let db = null;
-    let localFbConfig = JSON.parse(localStorage.getItem('sys_fb_cfg')) || null;
+    
+    // আপনার দেওয়া ডিফল্ট ডাটাবেজ কনফিগারেশন
+    const defaultFbConfig = {
+        apiKey: "AIzaSyBXz8VU76thu2aEFY3mRQNl1nDL_av0LJQ",
+        databaseURL: "https://school-results-965fa-default-rtdb.firebaseio.com"
+    };
+
+    let localFbConfig = JSON.parse(localStorage.getItem('sys_fb_cfg')) || defaultFbConfig;
 
     function initFirebase(cfg) {
         if(cfg && cfg.apiKey && cfg.databaseURL) {
@@ -471,7 +478,8 @@
     let studentsMap = {}; 
     let adminPass = localStorage.getItem('sys_admin_pass') || 'admin123';
 
-    if(localFbConfig) initFirebase(localFbConfig);
+    // অটোমেটিক্যালি ফায়ারবেস ইনিশিয়ালাইজ করা
+    initFirebase(localFbConfig);
 
     function applyThemeColor(color) {
         if(color) {
@@ -673,17 +681,17 @@
         const fMark = parseFloat(document.getElementById('new-subject-full').value) || 100;
         const pMark = parseFloat(document.getElementById('new-subject-pass').value) || 33;
 
-        if(sName && !subjects.some(s => s.name === sName)) {
+        if(sName) {
             subjects.push({ name: sName, fullMark: fMark, passMark: pMark });
             if(db) db.ref('subjects').set(subjects);
+            document.getElementById('new-subject-name').value = '';
             renderSubjects();
             renderAdminEntryTable();
-            document.getElementById('new-subject-name').value = '';
         }
     }
 
     function deleteSubject(idx) {
-        if(confirm('বিষয়টি মুছে ফেলতে চান?')) {
+        if(confirm('বিষয়টি মুছে ফেলতে চান?')) {
             subjects.splice(idx, 1);
             if(db) db.ref('subjects').set(subjects);
             renderSubjects();
@@ -691,388 +699,365 @@
         }
     }
 
-    function getGradeInfo(marks, fullMark, passMark) {
-        if(marks < passMark) return { grade: 'F', point: 0.0 };
-        let percentage = (marks / fullMark) * 100;
-        if(percentage >= 80) return { grade: 'A+', point: 5.0 };
-        if(percentage >= 70) return { grade: 'A', point: 4.0 };
-        if(percentage >= 60) return { grade: 'A-', point: 3.5 };
-        if(percentage >= 50) return { grade: 'B', point: 3.0 };
-        if(percentage >= 40) return { grade: 'C', point: 2.0 };
-        if(percentage >= 33) return { grade: 'D', point: 1.0 };
-        return { grade: 'F', point: 0.0 };
+    // --- STUDENT DATA HANDLERS ---
+    function getGPA(obtained, passMark, fullMark) {
+        if(obtained < passMark) return { gpa: 0, grade: 'F' };
+        let percentage = (obtained / fullMark) * 100;
+        if(percentage >= 80) return { gpa: 5.0, grade: 'A+' };
+        if(percentage >= 70) return { gpa: 4.0, grade: 'A' };
+        if(percentage >= 60) return { gpa: 3.5, grade: 'A-' };
+        if(percentage >= 50) return { gpa: 3.0, grade: 'B' };
+        if(percentage >= 40) return { gpa: 2.0, grade: 'C' };
+        if(percentage >= 33) return { gpa: 1.0, grade: 'D' };
+        return { gpa: 0, grade: 'F' };
+    }
+
+    function calculateOverallResult(studentMarks) {
+        let totalMarks = 0;
+        let totalGpa = 0;
+        let isFail = false;
+        let count = 0;
+
+        subjects.forEach(sub => {
+            let mark = parseFloat(studentMarks[sub.name]) || 0;
+            totalMarks += mark;
+            let res = getGPA(mark, sub.passMark, sub.fullMark);
+            if(res.gpa === 0) isFail = true;
+            totalGpa += res.gpa;
+            count++;
+        });
+
+        if(count === 0) return { totalMarks: 0, finalGpa: "0.00", finalGrade: "F", status: "FAILED" };
+
+        if(isFail) {
+            return { totalMarks, finalGpa: "0.00", finalGrade: "F", status: "FAILED" };
+        } else {
+            let avgGpa = (totalGpa / count).toFixed(2);
+            let finalGrade = "F";
+            if(avgGpa >= 5.0) finalGrade = "A+";
+            else if(avgGpa >= 4.0) finalGrade = "A";
+            else if(avgGpa >= 3.5) finalGrade = "A-";
+            else if(avgGpa >= 3.0) finalGrade = "B";
+            else if(avgGpa >= 2.0) finalGrade = "C";
+            else if(avgGpa >= 1.0) finalGrade = "D";
+
+            return { totalMarks, finalGpa: avgGpa, finalGrade, status: "PASSED" };
+        }
     }
 
     function saveStudent() {
-        const name = document.getElementById('std-name').value.trim();
-        const dob = document.getElementById('std-dob').value;
-        const father = document.getElementById('std-father').value.trim();
-        const mother = document.getElementById('std-mother').value.trim();
+        const key = document.getElementById('edit-key').value;
         const roll = document.getElementById('std-roll').value.trim();
         const reg = document.getElementById('std-reg').value.trim();
-        const sClass = document.getElementById('std-class').value.trim();
-        const editKey = document.getElementById('edit-key').value;
+        const name = document.getElementById('std-name').value.trim();
+        const stdClass = document.getElementById('std-class').value.trim();
+        const father = document.getElementById('std-father').value.trim();
+        const mother = document.getElementById('std-mother').value.trim();
+        const dob = document.getElementById('std-dob').value;
 
-        if(!name || !roll || !reg) {
-            alert('শিক্ষার্থীর নাম, রোল ও রেজিস্ট্রেশন দিন।');
+        if(!roll || !name) {
+            alert('রোল এবং নাম আবশ্যক!');
             return;
         }
 
-        let marksData = {};
-        let totalPoints = 0, totalMarks = 0, isFailed = false;
-        let failedCount = 0;
-
-        document.querySelectorAll('.sub-mark-input').forEach(input => {
-            const subName = input.dataset.subject;
-            const fullMark = parseFloat(input.dataset.full);
-            const passMark = parseFloat(input.dataset.pass);
-            const val = parseFloat(input.value) || 0;
-
-            const info = getGradeInfo(val, fullMark, passMark);
-            if(info.point === 0) {
-                isFailed = true;
-                failedCount++;
-            }
-
-            marksData[subName] = { mark: val, fullMark, passMark, grade: info.grade, point: info.point };
-            totalPoints += info.point;
-            totalMarks += val;
+        let marks = {};
+        document.querySelectorAll('.sub-mark-input').forEach(inp => {
+            marks[inp.dataset.subject] = parseFloat(inp.value) || 0;
         });
 
-        let gpa = isFailed ? 0.00 : (totalPoints / (subjects.length || 1)).toFixed(2);
-        if(gpa > 5.0) gpa = 5.00;
+        let summary = calculateOverallResult(marks);
 
-        const studentObj = { 
-            name, dob, father, mother, roll, reg, class: sClass, 
-            marks: marksData, gpa, totalMarks, 
-            resultStatus: isFailed ? 'FAILED' : 'PASSED',
-            failedSubjectCount: failedCount
-        };
+        let studentData = { roll, reg, name, class: stdClass, father, mother, dob, marks, summary };
+        let studentKey = key || (roll + '_' + (reg || 'no-reg'));
 
         if(db) {
-            const ref = editKey ? db.ref('students/' + editKey) : db.ref('students').push();
-            ref.set(studentObj).then(() => {
-                alert('শিক্ষার্থীর ডাটা সফলভাবে ক্লাউডে সেভ হয়েছে!');
+            db.ref('students/' + studentKey).set(studentData).then(() => {
+                alert('শিক্ষার্থীর তথ্য ক্লাউডে সেভ হয়েছে!');
                 resetForm();
             });
-        } else {
-            alert('ফায়ারবেস ডাটাবেজ কানেক্টেড নেই!');
-        }
-    }
-
-    function editStudent(key) {
-        const st = studentsMap[key];
-        if(!st) return;
-        document.getElementById('std-name').value = st.name || '';
-        document.getElementById('std-dob').value = st.dob || '';
-        document.getElementById('std-father').value = st.father || '';
-        document.getElementById('std-mother').value = st.mother || '';
-        document.getElementById('std-roll').value = st.roll || '';
-        document.getElementById('std-reg').value = st.reg || '';
-        document.getElementById('std-class').value = st.class || '';
-        document.getElementById('edit-key').value = key;
-        document.getElementById('form-title').innerText = 'শিক্ষার্থীর তথ্য আপডেট করুন';
-
-        document.querySelectorAll('.sub-mark-input').forEach(input => {
-            const subName = input.dataset.subject;
-            input.value = st.marks && st.marks[subName] ? st.marks[subName].mark : 0;
-        });
-    }
-
-    function deleteStudent(key) {
-        if(confirm('ডাটা ডিলিট করতে চান?')) {
-            if(db) db.ref('students/' + key).remove();
         }
     }
 
     function resetForm() {
-        document.getElementById('std-name').value = '';
-        document.getElementById('std-dob').value = '';
-        document.getElementById('std-father').value = '';
-        document.getElementById('std-mother').value = '';
+        document.getElementById('edit-key').value = '';
         document.getElementById('std-roll').value = '';
         document.getElementById('std-reg').value = '';
+        document.getElementById('std-name').value = '';
         document.getElementById('std-class').value = '';
-        document.getElementById('edit-key').value = '';
-        document.getElementById('form-title').innerText = '৩. শিক্ষার্থীর তথ্য ও নম্বর ইনপুট / এডিট';
-        document.querySelectorAll('.sub-mark-input').forEach(input => input.value = '');
+        document.getElementById('std-father').value = '';
+        document.getElementById('std-mother').value = '';
+        document.getElementById('std-dob').value = '';
+        document.querySelectorAll('.sub-mark-input').forEach(i => i.value = '');
+        document.getElementById('form-title').innerText = "৩. শিক্ষার্থীর তথ্য ও নম্বর ইনপুট / এডিট";
     }
 
-    // --- ADMIN MARKS OVERVIEW TABLE ---
-    function renderAdminEntryTable() {
-        const thead = document.getElementById('admin-entry-thead');
-        const tbody = document.getElementById('admin-entry-tbody');
-        if(!thead || !tbody) return;
+    function editStudent(key) {
+        let std = studentsMap[key];
+        if(!std) return;
 
-        let headHTML = '<tr><th>রোল</th><th>নাম</th>';
-        subjects.forEach(s => {
-            headHTML += `<th>${s.name}</th>`;
+        document.getElementById('edit-key').value = key;
+        document.getElementById('std-roll').value = std.roll || '';
+        document.getElementById('std-reg').value = std.reg || '';
+        document.getElementById('std-name').value = std.name || '';
+        document.getElementById('std-class').value = std.class || '';
+        document.getElementById('std-father').value = std.father || '';
+        document.getElementById('std-mother').value = std.mother || '';
+        document.getElementById('std-dob').value = std.dob || '';
+
+        document.querySelectorAll('.sub-mark-input').forEach(inp => {
+            let subName = inp.dataset.subject;
+            inp.value = (std.marks && std.marks[subName] !== undefined) ? std.marks[subName] : '';
         });
-        headHTML += '<th>মোট</th><th>অ্যাকশন</th></tr>';
-        thead.innerHTML = headHTML;
 
-        let bodyHTML = '';
-        for(let key in studentsMap) {
-            const st = studentsMap[key];
-            bodyHTML += `<tr><td>${st.roll}</td><td>${st.name}</td>`;
-            
-            subjects.forEach(s => {
-                let mVal = (st.marks && st.marks[s.name]) ? st.marks[s.name].mark : 0;
-                bodyHTML += `<td>
-                    <input type="number" class="inline-mark-input no-print" data-key="${key}" data-subject="${s.name}" value="${mVal}" onkeyup="if(event.key==='Enter') saveSummaryInlineMark('${key}')">
-                    <span class="inline-mark-val" style="display:none;">${mVal}</span>
-                </td>`;
-            });
-            
-            bodyHTML += `<td><b>${st.totalMarks || 0}</b></td>
-            <td class="no-print"><button class="btn btn-sm btn-success" onclick="saveSummaryInlineMark('${key}')">💾 সেভ</button></td></tr>`;
-        }
-        tbody.innerHTML = bodyHTML;
+        document.getElementById('form-title').innerText = "৩. তথ্য এডিট করছেন: " + std.name;
+        window.scrollTo({ top: document.getElementById('form-title').offsetTop - 50, behavior: 'smooth' });
     }
 
-    function saveSummaryInlineMark(stdKey) {
-        let st = studentsMap[stdKey];
-        if(!st) return;
-
-        let updatedMarksData = st.marks || {};
-        let totalPoints = 0, totalMarks = 0, isFailed = false, failedCount = 0;
-
-        const inputs = document.querySelectorAll(`.inline-mark-input[data-key="${stdKey}"]`);
-        
-        subjects.forEach(s => {
-            let inputEl = Array.from(inputs).find(inp => inp.dataset.subject === s.name);
-            let val = inputEl ? parseFloat(inputEl.value) || 0 : 0;
-            
-            let fullMark = s.fullMark || 100;
-            let passMark = s.passMark || 33;
-
-            let info = getGradeInfo(val, fullMark, passMark);
-            if(info.point === 0) {
-                isFailed = true;
-                failedCount++;
-            }
-
-            updatedMarksData[s.name] = { mark: val, fullMark, passMark, grade: info.grade, point: info.point };
-            totalPoints += info.point;
-            totalMarks += val;
-        });
-
-        let gpa = isFailed ? 0.00 : (totalPoints / (subjects.length || 1)).toFixed(2);
-        if(gpa > 5.0) gpa = 5.00;
-
-        st.marks = updatedMarksData;
-        st.totalMarks = totalMarks;
-        st.gpa = gpa;
-        st.resultStatus = isFailed ? 'FAILED' : 'PASSED';
-        st.failedSubjectCount = failedCount;
-
-        if(db) {
-            db.ref('students/' + stdKey).set(st).then(() => {
-                alert('নম্বর আপডেট ও ক্লাউডে সেভ হয়েছে!');
-            });
+    function deleteStudent(key) {
+        if(confirm('শিক্ষার্থীর তথ্য মুছে ফেলতে চান?')) {
+            if(db) db.ref('students/' + key).remove();
         }
     }
 
+    // --- RENDER TABLES ---
     function renderAdminStudentList() {
         const tbody = document.getElementById('admin-student-table');
         tbody.innerHTML = '';
-        for(let key in studentsMap) {
-            const st = studentsMap[key];
+        Object.keys(studentsMap).forEach(key => {
+            let s = studentsMap[key];
             tbody.innerHTML += `
                 <tr>
-                    <td>${st.roll}</td>
-                    <td>${st.name}</td>
-                    <td>${st.reg}</td>
-                    <td><b>${st.gpa}</b></td>
+                    <td>${s.roll}</td>
+                    <td><b>${s.name}</b></td>
+                    <td>${s.reg || '-'}</td>
+                    <td>${s.summary ? s.summary.finalGpa : '-'}</td>
                     <td>
-                        <button class="btn btn-success btn-sm" onclick="editStudent('${key}')">এডিট</button>
-                        <button class="btn btn-danger btn-sm" onclick="deleteStudent('${key}')">ডিলিট</button>
+                        <button class="btn btn-sm" onclick="editStudent('${key}')">✏️ এডিট</button>
+                        <button class="btn btn-danger btn-sm" onclick="deleteStudent('${key}')">🗑️ ডিলিট</button>
                     </td>
                 </tr>`;
+        });
+    }
+
+    function renderAdminEntryTable() {
+        const thead = document.getElementById('admin-entry-thead');
+        const tbody = document.getElementById('admin-entry-tbody');
+        
+        let thHTML = `<tr><th>রোল</th><th>নাম</th>`;
+        subjects.forEach(sub => {
+            thHTML += `<th>${sub.name}</th>`;
+        });
+        thHTML += `<th>GPA</th><th>অ্যাকশন</th></tr>`;
+        thead.innerHTML = thHTML;
+
+        tbody.innerHTML = '';
+        Object.keys(studentsMap).forEach(key => {
+            let s = studentsMap[key];
+            let trHTML = `<tr><td>${s.roll}</td><td><b>${s.name}</b></td>`;
+            
+            subjects.forEach(sub => {
+                let mark = (s.marks && s.marks[sub.name] !== undefined) ? s.marks[sub.name] : 0;
+                trHTML += `<td>
+                    <input type="number" class="inline-mark-input no-print" value="${mark}" data-key="${key}" data-sub="${sub.name}">
+                    <span class="inline-mark-val" style="display:none;">${mark}</span>
+                </td>`;
+            });
+
+            trHTML += `<td><b>${s.summary ? s.summary.finalGpa : '0.00'}</b></td>`;
+            trHTML += `<td class="no-print"><button class="btn btn-sm btn-success" onclick="saveInlineMarks('${key}')">💾 সেভ</button></td></tr>`;
+            tbody.innerHTML += trHTML;
+        });
+    }
+
+    function saveInlineMarks(key) {
+        let std = studentsMap[key];
+        if(!std) return;
+
+        let inputs = document.querySelectorAll(`.inline-mark-input[data-key="${key}"]`);
+        let newMarks = Object.assign({}, std.marks || {});
+
+        inputs.forEach(inp => {
+            let subName = inp.dataset.sub;
+            newMarks[subName] = parseFloat(inp.value) || 0;
+        });
+
+        std.marks = newMarks;
+        std.summary = calculateOverallResult(newMarks);
+
+        if(db) {
+            db.ref('students/' + key).set(std).then(() => {
+                alert('নম্বর আপডেট করা হয়েছে!');
+            });
         }
     }
 
-    // --- MERIT LIST RENDER ---
-    function renderMeritList() {
-        const tbody = document.getElementById('merit-list-body');
-        tbody.innerHTML = '';
+    // --- MARKSHEET GENERATOR ---
+    function buildMarksheetHTML(s) {
+        let showWM = schoolConfig.showWatermark !== "false";
+        let showH = schoolConfig.showHeader !== "false";
 
-        let stdArray = [];
-        for(let key in studentsMap) {
-            stdArray.push(studentsMap[key]);
-        }
+        let logoImg = schoolConfig.logoImg || '';
+        let teacherSig = schoolConfig.teacherSigImg || '';
+        let principalSig = schoolConfig.principalSigImg || '';
 
-        stdArray.sort((a, b) => {
-            if (b.gpa !== a.gpa) return b.gpa - a.gpa;
-            return b.totalMarks - a.totalMarks;
-        });
-
-        stdArray.forEach((st, index) => {
-            let rank = index + 1;
-            tbody.innerHTML += `
+        let tableRows = '';
+        subjects.forEach(sub => {
+            let mark = (s.marks && s.marks[sub.name] !== undefined) ? s.marks[sub.name] : 0;
+            let res = getGPA(mark, sub.passMark, sub.fullMark);
+            tableRows += `
                 <tr>
-                    <td><b>${rank}</b></td>
-                    <td>${st.roll}</td>
-                    <td>${st.name}</td>
-                    <td>${st.class || '-'}</td>
-                    <td>${st.totalMarks || 0}</td>
-                    <td><b>${st.gpa}</b></td>
-                    <td style="color:${st.resultStatus==='PASSED'?'green':'red'}; font-weight:bold;">${st.resultStatus}</td>
+                    <td style="text-align:left; padding-left:15px;"><b>${sub.name}</b></td>
+                    <td>${sub.fullMark}</td>
+                    <td>${sub.passMark}</td>
+                    <td><b>${mark}</b></td>
+                    <td>${res.grade}</td>
+                    <td>${res.gpa.toFixed(2)}</td>
                 </tr>`;
         });
+
+        return `
+        <div class="marksheet">
+            ${showWM && logoImg ? `<img src="${logoImg}" class="marksheet-watermark">` : ''}
+            <div class="marksheet-inner">
+                ${showH ? `
+                <div class="marksheet-top">
+                    ${logoImg ? `<img src="${logoImg}" class="school-logo">` : '<div style="width:85px;"></div>'}
+                    <div class="school-info">
+                        <h2>${schoolConfig.name || ''}</h2>
+                        <h4>একাডেমিক ট্রান্সক্রিপ্ট / নম্বরপত্র</h4>
+                    </div>
+                    <table class="grading-box">
+                        <thead><tr><th>শ্রেণি</th><th>মার্কস</th><th>GPA</th></tr></thead>
+                        <tbody>
+                            <tr><td>A+</td><td>80-100</td><td>5.0</td></tr>
+                            <tr><td>A</td><td>70-79</td><td>4.0</td></tr>
+                            <tr><td>A-</td><td>60-69</td><td>3.5</td></tr>
+                            <tr><td>B</td><td>50-59</td><td>3.0</td></tr>
+                            <tr><td>C</td><td>40-49</td><td>2.0</td></tr>
+                            <tr><td>D</td><td>33-39</td><td>1.0</td></tr>
+                            <tr><td>F</td><td>00-32</td><td>0.0</td></tr>
+                        </tbody>
+                    </table>
+                </div>` : ''}
+
+                <div class="info-grid">
+                    <div><b>শিক্ষার্থীর নাম:</b> ${s.name}</div>
+                    <div><b>রোল নম্বর:</b> ${s.roll}</div>
+                    <div><b>পিতার নাম:</b> ${s.father || '-'}</div>
+                    <div><b>রেজিস্ট্রেশন:</b> ${s.reg || '-'}</div>
+                    <div><b>মাতার নাম:</b> ${s.mother || '-'}</div>
+                    <div><b>শ্রেণি:</b> ${s.class || '-'}</div>
+                </div>
+
+                <table class="marks-table">
+                    <thead>
+                        <tr>
+                            <th>विषয় (Subject)</th>
+                            <th>মোট নম্বর</th>
+                            <th>পাস নম্বর</th>
+                            <th>প্রাপ্ত নম্বর</th>
+                            <th>গ্রেড</th>
+                            <th>GPA</th>
+                        </tr>
+                    </thead>
+                    <tbody>${tableRows}</tbody>
+                </table>
+
+                <div class="summary-box">
+                    <div><b>ফলাফল:</b> <span style="color: ${s.summary?.status === 'PASSED' ? 'green' : 'red'}; font-weight:bold;">${s.summary?.status === 'PASSED' ? 'উত্তীর্ণ (PASSED)' : 'অকৃতকার্য (FAILED)'}</span></div>
+                    <div><b>মোট নম্বর:</b> ${s.summary ? s.summary.totalMarks : 0}</div>
+                    <div><b>সর্বমোট GPA:</b> <span style="font-size:16px; font-weight:bold; color:var(--ms-theme-color);">${s.summary ? s.summary.finalGpa : '0.00'} (${s.summary ? s.summary.finalGrade : 'F'})</span></div>
+                </div>
+
+                ${schoolConfig.customNote ? `<div class="custom-note-area"><b>নোট:</b> ${schoolConfig.customNote}</div>` : ''}
+
+                <div class="signature-section">
+                    <div class="sig-box">
+                        ${teacherSig ? `<img src="${teacherSig}" class="sig-image">` : ''}
+                        <div class="sig-line">${schoolConfig.teacherTitle || 'শ্রেণি শিক্ষক'}</div>
+                    </div>
+                    <div class="sig-box">
+                        ${principalSig ? `<img src="${principalSig}" class="sig-image">` : ''}
+                        <div class="sig-line">${schoolConfig.principalTitle || 'প্রধান শিক্ষক'}</div>
+                    </div>
+                </div>
+            </div>
+        </div>`;
     }
 
     // --- SEARCH RESULT ---
     function searchResult() {
-        const sRoll = document.getElementById('search-roll').value.trim();
-        const sReg = document.getElementById('search-reg').value.trim();
+        const roll = document.getElementById('search-roll').value.trim();
+        const reg = document.getElementById('search-reg').value.trim();
+        const container = document.getElementById('result-display');
 
-        if(!sRoll || !sReg) {
-            alert('রোল ও রেজিস্ট্রেশন দিন।');
+        if(!roll) {
+            alert('অনুগ্রহ করে রোল নম্বর দিন!');
             return;
         }
 
-        let foundKey = null;
-        for(let key in studentsMap) {
-            if(studentsMap[key].roll == sRoll && studentsMap[key].reg == sReg) {
-                foundKey = key;
-                break;
+        let found = null;
+        Object.keys(studentsMap).forEach(k => {
+            let s = studentsMap[k];
+            if(s.roll === roll && (!reg || s.reg === reg)) {
+                found = s;
             }
-        }
-
-        const display = document.getElementById('result-display');
-        if(foundKey) {
-            display.innerHTML = generateMarksheetHTML(studentsMap[foundKey]);
-        } else {
-            display.innerHTML = `<p style="color:red; text-align:center; font-weight:bold; margin-top:15px;">দুঃখিত! এই রোল ও রেজিস্ট্রেশনের কোনো ফলাফল পাওয়া যায়নি।</p>`;
-        }
-    }
-
-    // --- ADVANCED PRO MARKSHEET GENERATOR ---
-    function generateMarksheetHTML(st) {
-        let marksTableRows = '';
-        subjects.forEach(s => {
-            let mInfo = (st.marks && st.marks[s.name]) ? st.marks[s.name] : { mark: 0, grade: 'F', point: 0 };
-            marksTableRows += `
-                <tr>
-                    <td style="text-align:left; padding-left:15px; font-weight:bold;">${s.name}</td>
-                    <td>${s.fullMark}</td>
-                    <td>${mInfo.mark}</td>
-                    <td><b>${mInfo.grade}</b></td>
-                    <td>${mInfo.point.toFixed(2)}</td>
-                </tr>`;
         });
 
-        let logoHTML = schoolConfig.logoImg ? `<img src="${schoolConfig.logoImg}" class="school-logo">` : '';
-        let teacherSigHTML = schoolConfig.teacherSigImg ? `<img src="${schoolConfig.teacherSigImg}" class="sig-image">` : '';
-        let principalSigHTML = schoolConfig.principalSigImg ? `<img src="${schoolConfig.principalSigImg}" class="sig-image">` : '';
-        
-        let watermarkHTML = (schoolConfig.showWatermark === "true" && schoolConfig.logoImg) 
-            ? `<img src="${schoolConfig.logoImg}" class="marksheet-watermark">` : '';
-
-        let headerSection = (schoolConfig.showHeader === "true") ? `
-            <div class="marksheet-top">
-                <div>${logoHTML}</div>
-                <div class="school-info">
-                    <h2>${schoolConfig.name || 'বিদ্যালয়ের নাম'}</h2>
-                    <h4>একাডেমিক নম্বরপত্র / MARKSHEET</h4><h5>অর্ধবার্ষিক পরিক্ষা ২০২৬</h5>
-                </div>
-                <div>
-                    <table class="grading-box">
-                        <tr><th>Marks</th><th>LG</th><th>GPA</th></tr>
-                        <tr><td>80-100</td><td>A+</td><td>5.0</td></tr>
-                        <tr><td>70-79</td><td>A</td><td>4.0</td></tr>
-                        <tr><td>60-69</td><td>A-</td><td>3.5</td></tr>
-                        <tr><td>50-59</td><td>B</td><td>3.0</td></tr>
-                        <tr><td>40-49</td><td>C</td><td>2.0</td></tr>
-                        <tr><td>33-39</td><td>D</td><td>1.0</td></tr>
-                        <tr><td>0-32</td><td>F</td><td>0.0</td></tr>
-                    </table>
-                </div>
-            </div>` : `<div style="height: 50px;"></div>`;
-
-        let customNoteHTML = schoolConfig.customNote ? `<div class="custom-note-area"><b>নোট:</b> ${schoolConfig.customNote}</div>` : '';
-
-        return `
-            <div class="marksheet printable" style="--ms-theme-color: ${schoolConfig.themeColor || '#1e3a8a'}">
-                ${watermarkHTML}
-                <div class="marksheet-inner">
-                    ${headerSection}
-
-                    <div class="info-grid">
-                        <div><b>শিক্ষার্থীর নাম:</b> ${st.name}</div>
-                        <div><b>রোল নম্বর:</b> ${st.roll}</div>
-                        <div><b>পিতার নাম:</b> ${st.father || '-'}</div>
-                        <div><b>রেজিস্ট্রেশন:</b> ${st.reg}</div>
-                        <div><b>মাতার নাম:</b> ${st.mother || '-'}</div>
-                        <div><b>শ্রেণি:</b> ${st.class || '-'}</div>
-                    </div>
-
-                    <table class="marks-table">
-                        <thead>
-                            <tr>
-                                <th style="text-align:left; padding-left:15px;">বিষয় (Subjects)</th>
-                                <th>মোট (Full)</th>
-                                <th>প্রাপ্ত (Obtained)</th>
-                                <th>গ্রেড (Grade)</th>
-                                <th>জিপিএ (GPA)</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${marksTableRows}
-                        </tbody>
-                    </table>
-
-                    <div class="summary-box">
-                        <div><b>ফলাফল:</b> <span style="color:${st.resultStatus==='PASSED'?'#059669':'#dc2626'}; font-weight:bold;">${st.resultStatus}</span></div>
-                        <div><b>সর্বমোট নম্বর:</b> <b>${st.totalMarks || 0}</b></div>
-                        <div><b>মোট জিপিএ (GPA):</b> <span style="font-size:18px; font-weight:800; color:var(--ms-theme-color);">${st.gpa}</span></div>
-                    </div>
-
-                    ${customNoteHTML}
-
-                    <div class="signature-section">
-                        <div class="sig-box">
-                            ${teacherSigHTML}
-                            <div class="sig-line">${schoolConfig.teacherTitle || 'শ্রেণি শিক্ষক'}</div>
-                        </div>
-                        <div class="sig-box">
-                            ${principalSigHTML}
-                            <div class="sig-line">${schoolConfig.principalTitle || 'প্রধান শিক্ষক'}</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <button class="btn btn-print no-print" onclick="window.print()">🖨️ মার্কশিট প্রিন্ট করুন</button>
-        `;
+        if(found) {
+            container.innerHTML = `
+                <div class="printable">${buildMarksheetHTML(found)}</div>
+                <button class="btn btn-print no-print" onclick="window.print()">🖨️ মার্কশিট প্রিন্ট করুন</button>
+            `;
+        } else {
+            container.innerHTML = `<div style="color:red; font-weight:bold; text-align:center;">দুঃখিত! কোনো তথ্য পাওয়া যায়নি।</div>`;
+        }
     }
 
-    // --- BULK PRINT ---
+    // --- MERIT LIST ---
+    function renderMeritList() {
+        const tbody = document.getElementById('merit-list-body');
+        tbody.innerHTML = '';
+
+        let list = Object.values(studentsMap);
+        
+        // Sort by GPA (descending), then by Total Marks (descending)
+        list.sort((a, b) => {
+            let gpaA = parseFloat(a.summary ? a.summary.finalGpa : 0);
+            let gpaB = parseFloat(b.summary ? b.summary.finalGpa : 0);
+            if(gpaB !== gpaA) return gpaB - gpaA;
+
+            let markA = a.summary ? a.summary.totalMarks : 0;
+            let markB = b.summary ? b.summary.totalMarks : 0;
+            return markB - markA;
+        });
+
+        list.forEach((s, idx) => {
+            tbody.innerHTML += `
+                <tr>
+                    <td><b>${idx + 1}</b></td>
+                    <td>${s.roll}</td>
+                    <td style="text-align:left; padding-left:10px;"><b>${s.name}</b></td>
+                    <td>${s.class || '-'}</td>
+                    <td>${s.summary ? s.summary.totalMarks : 0}</td>
+                    <td><b>${s.summary ? s.summary.finalGpa : '0.00'}</b></td>
+                    <td style="color:${s.summary?.status === 'PASSED' ? 'green' : 'red'}; font-weight:bold;">${s.summary?.status === 'PASSED' ? 'PASSED' : 'FAILED'}</td>
+                </tr>`;
+        });
+    }
+
+    // --- PRINT UTILS ---
+    function printSection(elementId) {
+        window.print();
+    }
+
     function printAllMarksheets() {
         const bulkContainer = document.getElementById('bulk-print-container');
         bulkContainer.innerHTML = '';
-
-        for(let key in studentsMap) {
-            bulkContainer.innerHTML += generateMarksheetHTML(studentsMap[key]);
-        }
-
-        setTimeout(() => {
-            window.print();
-        }, 500);
-    }
-
-    // --- ADVANCED PRINT FUNCTION ---
-    function printSection(sectionId) {
-        const printHeader = document.querySelector(`#${sectionId} h2`);
-        const printSubHeader = document.querySelector(`#${sectionId} h3`);
-        
-        if(printHeader) printHeader.style.display = 'block';
-        if(printSubHeader) printSubHeader.style.display = 'block';
-
+        Object.values(studentsMap).forEach(s => {
+            bulkContainer.innerHTML += buildMarksheetHTML(s);
+        });
         window.print();
-
-        if(printHeader) printHeader.style.display = 'none';
-        if(printSubHeader) printSubHeader.style.display = 'none';
     }
 </script>
 
