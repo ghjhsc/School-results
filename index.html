@@ -230,6 +230,14 @@
                 <button class="btn btn-danger no-print" onclick="logoutAdmin()">লগআউট</button>
             </div>
 
+            <!-- Result Publish Action -->
+            <div style="background: #ecfdf5; padding: 15px; border-radius: 6px; border: 1px solid #86efac; margin-bottom: 20px;">
+                <h3 style="color: #166534;">📢 রেজাল্ট প্রকাশ</h3>
+                <p style="font-size: 13px; margin: 5px 0;">সব শিক্ষার্থীর ফলাফল প্রকাশ করতে নিচের বাটনে চাপ দিন। প্রকাশের আগে শিক্ষার্থীরা রেজাল্ট দেখতে পারবে না।</p>
+                <button class="btn btn-success no-print" id="publish-results-btn" onclick="toggleResultsPublication()">📢 রেজাল্ট পাবলিশ করুন</button>
+                <span id="publish-status" style="margin-left:10px; font-weight:bold;"></span>
+            </div>
+
             <!-- Bulk Print Action -->
             <div style="background: #e0f2fe; padding: 15px; border-radius: 6px; border: 1px solid #7dd3fc; margin-bottom: 20px;">
                 <h3 style="color: #0369a1;">🖨️ বাল্ক প্রিন্ট (Bulk Print)</h3>
@@ -475,7 +483,8 @@
         customNote: "কোনো ভুলত্রুটি পরিলক্ষিত হলে তা সংশোধনের অধিকার কর্তৃপক্ষ সংরক্ষণ করে।"
     };
     let subjects = [{ name: 'বাংলা', fullMark: 100, passMark: 33 }, { name: 'ইংরেজি', fullMark: 100, passMark: 33 }];
-    let studentsMap = {}; 
+    let studentsMap = {};
+    let resultsPublished = false; 
     let adminPass = localStorage.getItem('sys_admin_pass') || 'admin123';
 
     // অটোমেটিক্যালি ফায়ারবেস ইনিশিয়ালাইজ করা
@@ -521,6 +530,7 @@
                 subjects = snapshot.val();
                 renderSubjects();
                 renderAdminEntryTable();
+            updatePublishStatus();
             }
         });
 
@@ -531,14 +541,67 @@
             renderAdminEntryTable();
         });
 
+        // Sync result publication status
+        db.ref('resultsPublished').on('value', snapshot => {
+            resultsPublished = snapshot.exists() && snapshot.val() === true;
+            updatePublishStatus();
+        });
+
         // Sync Admin Pass
         db.ref('adminPass').on('value', snapshot => {
             if(snapshot.exists()) adminPass = snapshot.val();
         });
     }
 
+    function updatePublishStatus() {
+        const status = document.getElementById('publish-status');
+        const button = document.getElementById('publish-results-btn');
+        if(status) {
+            status.textContent = resultsPublished ? 'রেজাল্ট প্রকাশিত' : 'এখনো প্রকাশ করা হয়নি';
+            status.style.color = resultsPublished ? '#166534' : '#b91c1c';
+        }
+        if(button) {
+            button.textContent = resultsPublished ? '⛔ রেজাল্ট প্রকাশ বন্ধ করুন' : '📢 রেজাল্ট পাবলিশ করুন';
+            button.disabled = false;
+            button.style.opacity = '1';
+            button.className = resultsPublished ? 'btn btn-danger no-print' : 'btn btn-success no-print';
+        }
+    }
+
+    function toggleResultsPublication() {
+        if(!db) {
+            alert('রেজাল্ট প্রকাশ বা বন্ধ করতে Firebase সংযোগ প্রয়োজন।');
+            return;
+        }
+        const nextState = !resultsPublished;
+        const message = nextState
+            ? 'আপনি কি নিশ্চিতভাবে সব শিক্ষার্থীর রেজাল্ট প্রকাশ করতে চান?'
+            : 'আপনি কি নিশ্চিতভাবে রেজাল্ট প্রকাশ বন্ধ করতে চান? বন্ধ করলে শিক্ষার্থীরা আর রেজাল্ট ও মেধাতালিকা দেখতে পারবে না।';
+        if(!confirm(message)) return;
+
+        db.ref('resultsPublished').set(nextState).then(() => {
+            resultsPublished = nextState;
+            updatePublishStatus();
+            if(!nextState) {
+                // রেজাল্ট বন্ধ হলে বর্তমানে খোলা মেধাতালিকাও সঙ্গে সঙ্গে খালি হবে।
+                const meritBody = document.getElementById('merit-list-body');
+                if(meritBody) meritBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#b91c1c;font-weight:bold;">রেজাল্ট এখনো প্রকাশ করা হয়নি।</td></tr>';
+                alert('রেজাল্ট প্রকাশ বন্ধ করা হয়েছে।');
+            } else {
+                alert('সকল শিক্ষার্থীর রেজাল্ট সফলভাবে প্রকাশ করা হয়েছে!');
+            }
+        }).catch(error => {
+            alert('রেজাল্টের প্রকাশনা অবস্থা পরিবর্তন করা যায়নি: ' + error.message);
+        });
+    }
+
     // Tab Switcher
     function showTab(tabId) {
+        // প্রকাশের আগে মেধাতালিকা ট্যাব খোলা যাবে না
+        if(tabId === 'merit-tab' && !resultsPublished) {
+            alert('রেজাল্ট এখনো প্রকাশ করা হয়নি। প্রকাশের পর মেধাতালিকা দেখা যাবে।');
+            return;
+        }
         document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
         document.querySelectorAll('nav button').forEach(el => el.classList.remove('active'));
         document.getElementById(tabId).classList.add('active');
@@ -716,21 +779,25 @@
         let totalMarks = 0;
         let totalGpa = 0;
         let isFail = false;
+        let failCount = 0;
         let count = 0;
 
         subjects.forEach(sub => {
             let mark = parseFloat(studentMarks[sub.name]) || 0;
             totalMarks += mark;
             let res = getGPA(mark, sub.passMark, sub.fullMark);
-            if(res.gpa === 0) isFail = true;
+            if(res.gpa === 0) {
+                isFail = true;
+                failCount++;
+            }
             totalGpa += res.gpa;
             count++;
         });
 
-        if(count === 0) return { totalMarks: 0, finalGpa: "0.00", finalGrade: "F", status: "FAILED" };
+        if(count === 0) return { totalMarks: 0, finalGpa: "0.00", finalGrade: "F", status: "FAILED", failCount: 0 };
 
         if(isFail) {
-            return { totalMarks, finalGpa: "0.00", finalGrade: "F", status: "FAILED" };
+            return { totalMarks, finalGpa: "0.00", finalGrade: "F", status: "FAILED", failCount };
         } else {
             let avgGpa = (totalGpa / count).toFixed(2);
             let finalGrade = "F";
@@ -741,7 +808,7 @@
             else if(avgGpa >= 2.0) finalGrade = "C";
             else if(avgGpa >= 1.0) finalGrade = "D";
 
-            return { totalMarks, finalGpa: avgGpa, finalGrade, status: "PASSED" };
+            return { totalMarks, finalGpa: avgGpa, finalGrade, status: "PASSED", failCount: 0 };
         }
     }
 
@@ -901,6 +968,7 @@
         let principalSig = schoolConfig.principalSigImg || '';
 
         let tableRows = '';
+        const currentSummary = calculateOverallResult(s.marks || {});
         subjects.forEach(sub => {
             let mark = (s.marks && s.marks[sub.name] !== undefined) ? s.marks[sub.name] : 0;
             let res = getGPA(mark, sub.passMark, sub.fullMark);
@@ -925,10 +993,10 @@
                     <div class="school-info">
                         <h2>${schoolConfig.name || ''}</h2>
                         <h4>একাডেমিক ট্রান্সক্রিপ্ট / নম্বরপত্র</h4>
-                        <bg><h5> অর্ধবার্ষিক পরিক্ষা-২০২৬</h5></bg>
-                        <h6> EIIN: 111750</h6></div>
+                        <h4 style="display:block; width:max-content; margin:5px auto 0;">বার্ষিক পরীক্ষা -২০২৬</h4>
+                    </div>
                     <table class="grading-box">
-                        <thead><tr><th>শ্রেণি</th><th>মার্কস</th><th>GPA</th></tr></thead>
+                        <thead><tr><th>গ্রেড</th><th>মার্কস</th><th>GPA</th></tr></thead>
                         <tbody>
                             <tr><td>A+</td><td>80-100</td><td>5.0</td></tr>
                             <tr><td>A</td><td>70-79</td><td>4.0</td></tr>
@@ -965,9 +1033,9 @@
                 </table>
 
                 <div class="summary-box">
-                    <div><b>ফলাফল:</b> <span style="color: ${s.summary?.status === 'PASSED' ? 'green' : 'red'}; font-weight:bold;">${s.summary?.status === 'PASSED' ? 'উত্তীর্ণ (PASSED)' : 'অকৃতকার্য (FAILED)'}</span></div>
-                    <div><b>মোট নম্বর:</b> ${s.summary ? s.summary.totalMarks : 0}</div>
-                    <div><b>সর্বমোট GPA:</b> <span style="font-size:16px; font-weight:bold; color:var(--ms-theme-color);">${s.summary ? s.summary.finalGpa : '0.00'} (${s.summary ? s.summary.finalGrade : 'F'})</span></div>
+                    <div><b>ফলাফল:</b> <span style="color: ${currentSummary.status === 'PASSED' ? 'green' : 'red'}; font-weight:bold;">${currentSummary.status === 'PASSED' ? 'উত্তীর্ণ (PASSED)' : `অকৃতকার্য (FAILED(${currentSummary.failCount}))`}</span></div>
+                    <div><b>মোট নম্বর:</b> ${currentSummary.totalMarks}</div>
+                    <div><b>সর্বমোট GPA:</b> <span style="font-size:16px; font-weight:bold; color:var(--ms-theme-color);">${currentSummary.finalGpa} (${currentSummary.finalGrade})</span></div>
                 </div>
 
                 ${schoolConfig.customNote ? `<div class="custom-note-area"><b>নোট:</b> ${schoolConfig.customNote}</div>` : ''}
@@ -997,6 +1065,11 @@
             return;
         }
 
+        if(!resultsPublished) {
+            container.innerHTML = `<div style="color:#b91c1c; font-weight:bold; text-align:center;">রেজাল্ট এখনো প্রকাশ করা হয়নি।</div>`;
+            return;
+        }
+
         let found = null;
         Object.keys(studentsMap).forEach(k => {
             let s = studentsMap[k];
@@ -1019,21 +1092,31 @@
     function renderMeritList() {
         const tbody = document.getElementById('merit-list-body');
         tbody.innerHTML = '';
+        if(!resultsPublished) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#b91c1c;font-weight:bold;">রেজাল্ট এখনো প্রকাশ করা হয়নি।</td></tr>';
+            return;
+        }
 
         let list = Object.values(studentsMap);
         
-        // Sort by GPA (descending), then by Total Marks (descending)
+        // মেধাক্রম: প্রথমে GPA (বেশি আগে), এরপর কম বিষয়ে ফেল,
+        // সবশেষে মোট নম্বর (বেশি আগে)। পুরোনো ডাটার failCount-ও নতুন করে হিসাব হবে।
         list.sort((a, b) => {
-            let gpaA = parseFloat(a.summary ? a.summary.finalGpa : 0);
-            let gpaB = parseFloat(b.summary ? b.summary.finalGpa : 0);
+            const summaryA = calculateOverallResult(a.marks || {});
+            const summaryB = calculateOverallResult(b.marks || {});
+            const gpaA = parseFloat(summaryA.finalGpa) || 0;
+            const gpaB = parseFloat(summaryB.finalGpa) || 0;
             if(gpaB !== gpaA) return gpaB - gpaA;
 
-            let markA = a.summary ? a.summary.totalMarks : 0;
-            let markB = b.summary ? b.summary.totalMarks : 0;
-            return markB - markA;
+            if(summaryA.failCount !== summaryB.failCount) {
+                return summaryA.failCount - summaryB.failCount;
+            }
+
+            return summaryB.totalMarks - summaryA.totalMarks;
         });
 
         list.forEach((s, idx) => {
+            const resultSummary = calculateOverallResult(s.marks || {});
             tbody.innerHTML += `
                 <tr>
                     <td><b>${idx + 1}</b></td>
@@ -1041,8 +1124,8 @@
                     <td style="text-align:left; padding-left:10px;"><b>${s.name}</b></td>
                     <td>${s.class || '-'}</td>
                     <td>${s.summary ? s.summary.totalMarks : 0}</td>
-                    <td><b>${s.summary ? s.summary.finalGpa : '0.00'}</b></td>
-                    <td style="color:${s.summary?.status === 'PASSED' ? 'green' : 'red'}; font-weight:bold;">${s.summary?.status === 'PASSED' ? 'PASSED' : 'FAILED'}</td>
+                    <td><b>${resultSummary.finalGpa}</b></td>
+                    <td style="color:${resultSummary.status === 'PASSED' ? 'green' : 'red'}; font-weight:bold;">${resultSummary.status === 'PASSED' ? 'PASSED' : `FAILED(${resultSummary.failCount})`}</td>
                 </tr>`;
         });
     }
